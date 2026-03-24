@@ -1,112 +1,307 @@
+import { useEffect, useState } from 'react';
+import {
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  Dimensions,
+  ActivityIndicator,
+} from 'react-native';
 import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
-
-import { Collapsible } from '@/components/ui/collapsible';
-import { ExternalLink } from '@/components/external-link';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Fonts } from '@/constants/theme';
+import { ThemedText } from '@/components/themed-text';
+import { supabase } from '@/lib/supabase';
+import { SarajevoColors } from '@/constants/theme';
 
-export default function TabTwoScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#D0D0D0', dark: '#353636' }}
-      headerImage={
-        <IconSymbol
-          size={310}
-          color="#808080"
-          name="chevron.left.forwardslash.chevron.right"
-          style={styles.headerImage}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText
-          type="title"
-          style={{
-            fontFamily: Fonts.rounded,
-          }}>
-          Explore
-        </ThemedText>
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const GRID_GAP = 10;
+const HALF_WIDTH = (SCREEN_WIDTH - 32 - GRID_GAP) / 2;
+
+type Profile = {
+  id: string;
+  name: string;
+  age: number;
+  bio: string | null;
+  location: string | null;
+  image_path: string | null;
+};
+
+const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL!;
+
+function getImageUrl(imagePath: string) {
+  return `${SUPABASE_URL}/storage/v1/object/public/images/${imagePath}`;
+}
+
+type Category = {
+  title: string;
+  subtitle?: string;
+  tint: string;
+  profiles: Profile[];
+  size: 'full' | 'half';
+};
+
+export default function Explore() {
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchProfiles();
+  }, []);
+
+  const fetchProfiles = async () => {
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: true });
+
+    if (data) setProfiles(data);
+    setLoading(false);
+  };
+
+  if (loading) {
+    return (
+      <ThemedView style={styles.centered}>
+        <ActivityIndicator size="large" color={SarajevoColors.textPrimary} />
       </ThemedView>
-      <ThemedText>This app includes example code to help you get started.</ThemedText>
-      <Collapsible title="File-based routing">
-        <ThemedText>
-          This app has two screens:{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">app/(tabs)/explore.tsx</ThemedText>
-        </ThemedText>
-        <ThemedText>
-          The layout file in <ThemedText type="defaultSemiBold">app/(tabs)/_layout.tsx</ThemedText>{' '}
-          sets up the tab navigator.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/router/introduction">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Android, iOS, and web support">
-        <ThemedText>
-          You can open this project on Android, iOS, and the web. To open the web version, press{' '}
-          <ThemedText type="defaultSemiBold">w</ThemedText> in the terminal running this project.
-        </ThemedText>
-      </Collapsible>
-      <Collapsible title="Images">
-        <ThemedText>
-          For static images, you can use the <ThemedText type="defaultSemiBold">@2x</ThemedText> and{' '}
-          <ThemedText type="defaultSemiBold">@3x</ThemedText> suffixes to provide files for
-          different screen densities
-        </ThemedText>
-        <Image
-          source={require('@/assets/images/react-logo.png')}
-          style={{ width: 100, height: 100, alignSelf: 'center' }}
-        />
-        <ExternalLink href="https://reactnative.dev/docs/images">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Light and dark mode components">
-        <ThemedText>
-          This template has light and dark mode support. The{' '}
-          <ThemedText type="defaultSemiBold">useColorScheme()</ThemedText> hook lets you inspect
-          what the user&apos;s current color scheme is, and so you can adjust UI colors accordingly.
-        </ThemedText>
-        <ExternalLink href="https://docs.expo.dev/develop/user-interface/color-themes/">
-          <ThemedText type="link">Learn more</ThemedText>
-        </ExternalLink>
-      </Collapsible>
-      <Collapsible title="Animations">
-        <ThemedText>
-          This template includes an example of an animated component. The{' '}
-          <ThemedText type="defaultSemiBold">components/HelloWave.tsx</ThemedText> component uses
-          the powerful{' '}
-          <ThemedText type="defaultSemiBold" style={{ fontFamily: Fonts.mono }}>
-            react-native-reanimated
-          </ThemedText>{' '}
-          library to create a waving hand animation.
-        </ThemedText>
-        {Platform.select({
-          ios: (
-            <ThemedText>
-              The <ThemedText type="defaultSemiBold">components/ParallaxScrollView.tsx</ThemedText>{' '}
-              component provides a parallax effect for the header image.
-            </ThemedText>
-          ),
-        })}
-      </Collapsible>
-    </ParallaxScrollView>
+    );
+  }
+
+  // Build categories from profiles
+  const categories: Category[] = [
+    {
+      title: 'New people',
+      tint: '#C4953A',
+      profiles: profiles.slice(0, 5),
+      size: 'full',
+    },
+    {
+      title: 'Coffee\ndates',
+      tint: '#B85C38',
+      profiles: profiles.slice(2, 5),
+      size: 'half',
+    },
+    {
+      title: 'Active\n& outdoors',
+      tint: '#8B5E83',
+      profiles: profiles.slice(4, 7),
+      size: 'half',
+    },
+    {
+      title: 'Night\nowls',
+      tint: '#4A6670',
+      profiles: profiles.slice(6, 9),
+      size: 'half',
+    },
+    {
+      title: 'Creative\nsouls',
+      tint: '#7B6B4E',
+      profiles: profiles.slice(1, 4),
+      size: 'half',
+    },
+  ];
+
+  return (
+    <ThemedView style={styles.container}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <ThemedView style={styles.header}>
+          <ThemedText style={styles.title}>Explore</ThemedText>
+        </ThemedView>
+
+        {/* Featured card (full width) */}
+        {categories[0] && (
+          <TouchableOpacity style={styles.featuredCard} activeOpacity={0.9}>
+            {categories[0].profiles[0]?.image_path && (
+              <Image
+                source={{ uri: getImageUrl(categories[0].profiles[0].image_path) }}
+                style={styles.featuredImage}
+                contentFit="cover"
+              />
+            )}
+            <ThemedView style={[styles.tintOverlay, { backgroundColor: categories[0].tint }]} />
+            <ThemedView style={styles.cardBadge}>
+              <ThemedText style={styles.badgeText}>{categories[0].profiles.length}</ThemedText>
+            </ThemedView>
+            <ThemedView style={styles.featuredInfo}>
+              <ThemedText style={styles.featuredTitle}>{categories[0].title}</ThemedText>
+            </ThemedView>
+
+            {/* Avatar row */}
+            <ThemedView style={styles.avatarRow}>
+              {categories[0].profiles.slice(0, 5).map((p, i) => (
+                p.image_path && (
+                  <ThemedView key={p.id} style={[styles.avatar, { marginLeft: i > 0 ? -10 : 0, zIndex: 5 - i }]}>
+                    <Image
+                      source={{ uri: getImageUrl(p.image_path) }}
+                      style={styles.avatarImage}
+                      contentFit="cover"
+                    />
+                  </ThemedView>
+                )
+              ))}
+            </ThemedView>
+          </TouchableOpacity>
+        )}
+
+        {/* Section label */}
+        <ThemedView style={styles.sectionHeader}>
+          <ThemedText style={styles.sectionTitle}>Browse by vibe</ThemedText>
+          <ThemedText style={styles.sectionSubtitle}>Find people with similar energy</ThemedText>
+        </ThemedView>
+
+        {/* Grid of category cards */}
+        <ThemedView style={styles.grid}>
+          {categories.slice(1).map((cat, index) => (
+            <TouchableOpacity key={index} style={styles.gridCard} activeOpacity={0.9}>
+              {cat.profiles[0]?.image_path && (
+                <Image
+                  source={{ uri: getImageUrl(cat.profiles[0].image_path) }}
+                  style={styles.gridImage}
+                  contentFit="cover"
+                />
+              )}
+              <ThemedView style={[styles.tintOverlay, { backgroundColor: cat.tint }]} />
+              <ThemedView style={styles.cardBadge}>
+                <ThemedText style={styles.badgeText}>{cat.profiles.length}</ThemedText>
+              </ThemedView>
+              <ThemedView style={styles.gridInfo}>
+                <ThemedText style={styles.gridTitle}>{cat.title}</ThemedText>
+              </ThemedView>
+            </TouchableOpacity>
+          ))}
+        </ThemedView>
+      </ScrollView>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  headerImage: {
-    color: '#808080',
-    bottom: -90,
-    left: -35,
-    position: 'absolute',
+  container: {
+    flex: 1,
+    backgroundColor: SarajevoColors.background,
   },
-  titleContainer: {
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: SarajevoColors.background,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 32,
+  },
+  header: {
+    paddingTop: 60,
+    paddingBottom: 20,
+    paddingHorizontal: 4,
+  },
+  title: {
+    fontFamily: 'PlayfairDisplay_400Regular',
+    fontSize: 32,
+    color: SarajevoColors.textPrimary,
+  },
+
+  // Featured card
+  featuredCard: {
+    width: '100%',
+    height: 200,
+    borderRadius: 16,
+    overflow: 'hidden',
+    marginBottom: 8,
+  },
+  featuredImage: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  tintOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    opacity: 0.55,
+  },
+  featuredInfo: {
+    position: 'absolute',
+    bottom: 16,
+    left: 16,
+  },
+  featuredTitle: {
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 22,
+    color: '#fff',
+  },
+  avatarRow: {
+    position: 'absolute',
+    bottom: 16,
+    right: 16,
     flexDirection: 'row',
-    gap: 8,
+  },
+  avatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: '#fff',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  cardBadge: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  badgeText: {
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 12,
+    color: '#fff',
+  },
+
+  // Section
+  sectionHeader: {
+    paddingHorizontal: 4,
+    paddingTop: 20,
+    paddingBottom: 14,
+    gap: 2,
+  },
+  sectionTitle: {
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 17,
+    color: SarajevoColors.textPrimary,
+  },
+  sectionSubtitle: {
+    fontFamily: 'DMSans_400Regular',
+    fontSize: 14,
+    color: SarajevoColors.textSecondary,
+  },
+
+  // Grid
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: GRID_GAP,
+  },
+  gridCard: {
+    width: HALF_WIDTH,
+    height: HALF_WIDTH * 1.15,
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  gridImage: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  gridInfo: {
+    position: 'absolute',
+    bottom: 14,
+    left: 14,
+  },
+  gridTitle: {
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 18,
+    color: '#fff',
+    lineHeight: 22,
   },
 });

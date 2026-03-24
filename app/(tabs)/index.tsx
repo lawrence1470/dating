@@ -1,98 +1,224 @@
+import { useEffect, useState } from 'react';
+import {
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  FlatList,
+  Dimensions,
+} from 'react-native';
 import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
-
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import { ThemedText } from '@/components/themed-text';
+import { supabase } from '@/lib/supabase';
+import { SarajevoColors } from '@/constants/theme';
+
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+type Profile = {
+  id: string;
+  name: string;
+  age: number;
+  bio: string | null;
+  location: string | null;
+  image_path: string | null;
+};
+
+const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL!;
+
+function getImageUrl(imagePath: string) {
+  return `${SUPABASE_URL}/storage/v1/object/public/images/${imagePath}`;
+}
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [profiles, setProfiles] = useState<Profile[]>([]);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  useEffect(() => {
+    fetchProfiles();
+  }, []);
+
+  const fetchProfiles = async () => {
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: true });
+
+    if (data) setProfiles(data);
+  };
+
+  // Split: first 5 for horizontal row, rest for list
+  const featured = profiles.slice(0, 5);
+  const rest = profiles.slice(5);
+
+  return (
+    <ThemedView style={styles.container}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Header */}
+        <ThemedView style={styles.header}>
+          <ThemedText style={styles.title}>Discover</ThemedText>
+        </ThemedView>
+
+        {/* Horizontal scroll section */}
+        <ThemedText style={styles.sectionTitle}>New around you</ThemedText>
+        <FlatList
+          data={featured}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.horizontalList}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => (
+            <TouchableOpacity style={styles.hCard} activeOpacity={0.9}>
+              {item.image_path && (
+                <Image
+                  source={{ uri: getImageUrl(item.image_path) }}
+                  style={styles.hCardImage}
+                  contentFit="cover"
+                />
+              )}
+              <ThemedView style={styles.hCardInfo}>
+                <ThemedText style={styles.hCardName} numberOfLines={1}>{item.name}, {item.age}</ThemedText>
+                {item.location && (
+                  <ThemedText style={styles.hCardLocation} numberOfLines={1}>
+                    {item.location.split(',')[0]}
+                  </ThemedText>
+                )}
+              </ThemedView>
+            </TouchableOpacity>
+          )}
+        />
+
+        {/* Vertical list section */}
+        <ThemedText style={[styles.sectionTitle, { marginTop: 28 }]}>People you might like</ThemedText>
+        <ThemedView style={styles.verticalList}>
+          {rest.map((profile) => (
+            <TouchableOpacity key={profile.id} style={styles.listRow} activeOpacity={0.8}>
+              <ThemedView style={styles.listImageWrap}>
+                {profile.image_path && (
+                  <Image
+                    source={{ uri: getImageUrl(profile.image_path) }}
+                    style={styles.listImage}
+                    contentFit="cover"
+                  />
+                )}
+              </ThemedView>
+              <ThemedView style={styles.listInfo}>
+                <ThemedText style={styles.listName}>{profile.name}, {profile.age}</ThemedText>
+                {profile.bio && (
+                  <ThemedText style={styles.listBio} numberOfLines={2}>{profile.bio}</ThemedText>
+                )}
+                {profile.location && (
+                  <ThemedText style={styles.listLocation}>{profile.location}</ThemedText>
+                )}
+              </ThemedView>
+            </TouchableOpacity>
+          ))}
+        </ThemedView>
+
+      </ScrollView>
+    </ThemedView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
+  container: {
+    flex: 1,
+    backgroundColor: SarajevoColors.background,
+  },
+  scrollContent: {
+    paddingBottom: 32,
+  },
+  header: {
+    paddingTop: 60,
+    paddingBottom: 20,
+    paddingHorizontal: 20,
+  },
+  title: {
+    fontFamily: 'PlayfairDisplay_400Regular',
+    fontSize: 32,
+    color: SarajevoColors.textPrimary,
+  },
+  sectionTitle: {
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 17,
+    color: SarajevoColors.textPrimary,
+    paddingHorizontal: 20,
+    marginBottom: 14,
+  },
+
+  // Horizontal cards
+  horizontalList: {
+    paddingHorizontal: 20,
+    gap: 12,
+  },
+  hCard: {
+    width: 130,
+  },
+  hCardImage: {
+    width: 130,
+    height: 170,
+    borderRadius: 12,
+    backgroundColor: '#E8E5E1',
+  },
+  hCardInfo: {
+    marginTop: 8,
+    gap: 2,
+  },
+  hCardName: {
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 14,
+    color: SarajevoColors.textPrimary,
+  },
+  hCardLocation: {
+    fontFamily: 'DMSans_400Regular',
+    fontSize: 12,
+    color: SarajevoColors.textSecondary,
+  },
+
+  // Vertical list
+  verticalList: {
+    paddingHorizontal: 20,
+    gap: 4,
+  },
+  listRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    paddingVertical: 12,
+    gap: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: SarajevoColors.border,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  listImageWrap: {
+    width: 100,
+    height: 70,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#E8E5E1',
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  listImage: {
+    width: '100%',
+    height: '100%',
   },
+  listInfo: {
+    flex: 1,
+    gap: 3,
+  },
+  listName: {
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 16,
+    color: SarajevoColors.textPrimary,
+  },
+  listBio: {
+    fontFamily: 'DMSans_400Regular',
+    fontSize: 13,
+    lineHeight: 18,
+    color: SarajevoColors.textSecondary,
+  },
+  listLocation: {
+    fontFamily: 'DMSans_400Regular',
+    fontSize: 12,
+    color: SarajevoColors.placeholder,
+  },
+
 });
