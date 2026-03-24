@@ -27,6 +27,16 @@ export const Colors = {
   },
 };
 
+export const SarajevoColors = {
+  background: '#FAF8F5',
+  textPrimary: '#1A1A1A',
+  textSecondary: '#6E6E6E',
+  placeholder: '#B5B5B5',
+  border: '#E8E5E1',
+  ctaBackground: '#1A1A1A',
+  ctaText: '#FAF8F5',
+};
+
 export const Fonts = Platform.select({
   ios: {
     /** iOS `UIFontDescriptorSystemDesignDefault` */
