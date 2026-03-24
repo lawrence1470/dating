@@ -1,150 +1,165 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import {
-  TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  ActivityIndicator,
   View,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ThemedText } from '@/components/themed-text';
-import { IconSymbol } from '@/components/ui/icon-symbol';
-import { SarajevoColors } from '@/constants/theme';
-import { useAuth } from '@/hooks/use-auth';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/hooks/use-auth';
+import { haptics } from '@/hooks/use-haptics';
 
-export default function CreateEvent() {
+type RegisteredEvent = {
+  id: string;
+  title: string;
+  date_time: string | null;
+  location: string | null;
+};
+
+const COVER_IMAGES: { keywords: string[]; uri: string }[] = [
+  { keywords: ['coffee', 'cafe', 'latte', 'espresso', 'sketch'], uri: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=200&h=200&fit=crop' },
+  { keywords: ['wine', 'bar', 'drinks', 'cocktail', 'happy hour', 'vinyl'], uri: 'https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?w=200&h=200&fit=crop' },
+  { keywords: ['park', 'walk', 'hike', 'outdoor', 'nature', 'picnic', 'trail', 'run'], uri: 'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=200&h=200&fit=crop' },
+  { keywords: ['art', 'gallery', 'museum', 'paint', 'creative', 'clay', 'pottery'], uri: 'https://images.unsplash.com/photo-1513364776144-60967b0f800f?w=200&h=200&fit=crop' },
+  { keywords: ['dinner', 'restaurant', 'food', 'eat', 'cook', 'kitchen', 'pasta', 'ramen', 'deep dish', 'baking', 'sourdough'], uri: 'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?w=200&h=200&fit=crop' },
+  { keywords: ['movie', 'film', 'cinema', 'watch'], uri: 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=200&h=200&fit=crop' },
+  { keywords: ['music', 'concert', 'live', 'karaoke', 'sing', 'jazz', 'open mic', 'poetry'], uri: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=200&h=200&fit=crop' },
+  { keywords: ['yoga', 'fitness', 'gym', 'sport', 'active'], uri: 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?w=200&h=200&fit=crop' },
+  { keywords: ['beach', 'ocean', 'surf', 'swim', 'water', 'bonfire'], uri: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=200&h=200&fit=crop' },
+  { keywords: ['book', 'read', 'library', 'study'], uri: 'https://images.unsplash.com/photo-1512820790803-83ca734da794?w=200&h=200&fit=crop' },
+  { keywords: ['photo', 'golden hour', 'camera'], uri: 'https://images.unsplash.com/photo-1452587925148-ce544e77e70d?w=200&h=200&fit=crop' },
+  { keywords: ['thrift', 'shop', 'vintage', 'market'], uri: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=200&h=200&fit=crop' },
+];
+
+const FALLBACK_IMAGES = [
+  'https://images.unsplash.com/photo-1529333166437-7750a6dd5a70?w=200&h=200&fit=crop',
+  'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?w=200&h=200&fit=crop',
+  'https://images.unsplash.com/photo-1543007630-9710e4a00a20?w=200&h=200&fit=crop',
+  'https://images.unsplash.com/photo-1528605248644-14dd04022da1?w=200&h=200&fit=crop',
+];
+
+function getCoverImage(title: string, index: number): string {
+  const lower = title.toLowerCase();
+  for (const entry of COVER_IMAGES) {
+    if (entry.keywords.some((kw) => lower.includes(kw))) {
+      return entry.uri;
+    }
+  }
+  return FALLBACK_IMAGES[index % FALLBACK_IMAGES.length];
+}
+
+function formatDateTime(dateStr: string): string {
+  const d = new Date(dateStr);
+  const weekday = d.toLocaleDateString([], { weekday: 'long' });
+  const hours = d.getHours();
+  const minutes = d.getMinutes();
+  const h = hours % 12 || 12;
+  const m = minutes > 0 ? `.${String(minutes).padStart(2, '0')}` : '.00';
+  const ampm = hours < 12 ? 'AM' : 'PM';
+  return `${weekday}, ${h}${m} ${ampm}`;
+}
+
+export default function Registration() {
   const { user } = useAuth();
-  const [eventName, setEventName] = useState('');
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const router = useRouter();
+  const [events, setEvents] = useState<RegisteredEvent[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  useFocusEffect(
+    useCallback(() => {
+      fetchRegistered();
+    }, [user?.id])
+  );
+
+  const fetchRegistered = async () => {
     if (!user) return;
-    supabase
-      .from('profiles')
-      .select('image_path')
-      .eq('id', user.id)
-      .single()
-      .then(({ data }) => {
-        if (data?.image_path) {
-          const { data: urlData } = supabase.storage.from('images').getPublicUrl(data.image_path);
-          setAvatarUrl(urlData.publicUrl);
-        }
-      });
-  }, [user?.id]);
+    setLoading(true);
+
+    const { data: participantRows } = await supabase
+      .from('date_idea_participants')
+      .select('date_idea_id')
+      .eq('user_id', user.id)
+      .eq('status', 'accepted');
+
+    if (!participantRows || participantRows.length === 0) {
+      setEvents([]);
+      setLoading(false);
+      return;
+    }
+
+    const ideaIds = participantRows.map((r) => r.date_idea_id);
+    const { data: ideasData } = await supabase
+      .from('date_ideas')
+      .select('id, title, date_time, location')
+      .in('id', ideaIds)
+      .order('date_time', { ascending: true });
+
+    setEvents(ideasData || []);
+    setLoading(false);
+  };
 
   return (
     <LinearGradient
-      colors={['#C8C8CE', '#A8A8B0', '#B0B0B8']}
+      colors={['#2C1B3C', '#1C1228', '#0F0A1A']}
       locations={[0, 0.5, 1]}
       style={styles.container}
     >
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
+      {/* Header */}
+      <View style={styles.header}>
+        <ThemedText style={styles.title}>Registration</ThemedText>
+      </View>
+
+      {loading ? (
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color="rgba(255,255,255,0.5)" />
+        </View>
+      ) : (
         <ScrollView
           contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          bounces={false}
+          showsVerticalScrollIndicator={false}
         >
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.avatarContainer}>
-              {avatarUrl ? (
-                <Image source={{ uri: avatarUrl }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, { backgroundColor: '#3C3C3E' }]} />
-              )}
-              <View style={styles.onlineDot} />
+          {events.length === 0 ? (
+            <View style={styles.emptyState}>
+              <ThemedText style={styles.emptyText}>No registrations yet</ThemedText>
+              <ThemedText style={styles.emptySubtext}>Join events from the Explore tab</ThemedText>
             </View>
-            <ThemedText style={styles.headerTitle}>Create Event</ThemedText>
-            <View style={{ width: 36 }} />
-          </View>
-
-          {/* Image Upload */}
-          <TouchableOpacity style={styles.imageUpload} activeOpacity={0.7}>
-            <View style={styles.imagePlaceholder}>
-              <IconSymbol name="camera.fill" size={40} color="#B0B0B8" />
-            </View>
-            <View style={styles.editBadge}>
-              <IconSymbol name="pencil" size={14} color="#FFFFFF" />
-            </View>
-          </TouchableOpacity>
-
-          {/* Event Name + Date/Time Card */}
-          <View style={styles.card}>
-            <View style={styles.cardRow}>
-              <TextInput
-                style={styles.eventNameInput}
-                placeholder="Event Name"
-                placeholderTextColor="#8E8E93"
-                value={eventName}
-                onChangeText={setEventName}
-              />
-            </View>
-
-            <View style={styles.separator} />
-
-            <View style={styles.cardRow}>
-              <View style={[styles.dot, { backgroundColor: '#34C759' }]} />
-              <ThemedText style={styles.rowLabel}>Start</ThemedText>
-              <ThemedText style={styles.rowValue}>Thu, Jun 26 at 6:00 AM</ThemedText>
-            </View>
-
-            <View style={styles.separator} />
-
-            <View style={styles.cardRow}>
-              <View style={[styles.dot, { backgroundColor: '#FF3B30' }]} />
-              <ThemedText style={styles.rowLabel}>End</ThemedText>
-              <ThemedText style={styles.rowValue}>7:00 AM</ThemedText>
-            </View>
-          </View>
-
-          {/* Location + Description Card */}
-          <View style={styles.card}>
-            <TouchableOpacity style={styles.cardRow} activeOpacity={0.6}>
-              <IconSymbol name="location.fill" size={18} color="#8E8E93" />
-              <ThemedText style={styles.rowLabelIcon}>Choose Location</ThemedText>
-            </TouchableOpacity>
-
-            <View style={styles.separator} />
-
-            <TouchableOpacity style={styles.cardRow} activeOpacity={0.6}>
-              <IconSymbol name="text.alignleft" size={18} color="#8E8E93" />
-              <ThemedText style={styles.rowLabelIcon}>Add Description</ThemedText>
-            </TouchableOpacity>
-          </View>
-
-          {/* Options Section */}
-          <ThemedText style={styles.sectionHeader}>Options</ThemedText>
-
-          <View style={styles.card}>
-            <TouchableOpacity style={styles.cardRow} activeOpacity={0.6}>
-              <IconSymbol name="eye.fill" size={18} color="#8E8E93" />
-              <ThemedText style={styles.rowLabelIcon}>Visibility</ThemedText>
-              <View style={styles.rowRight}>
-                <ThemedText style={styles.rowValue}>Public</ThemedText>
-                <IconSymbol name="chevron.down" size={14} color="#8E8E93" />
+          ) : (
+            events.map((event, index) => (
+              <View key={event.id} style={styles.row}>
+                <Image
+                  source={{ uri: getCoverImage(event.title, index) }}
+                  style={styles.thumbnail}
+                  contentFit="cover"
+                />
+                <View style={styles.rowText}>
+                  <ThemedText style={styles.eventTitle}>{event.title}</ThemedText>
+                  {event.date_time && (
+                    <ThemedText style={styles.eventDate}>
+                      {formatDateTime(event.date_time)}
+                    </ThemedText>
+                  )}
+                </View>
               </View>
-            </TouchableOpacity>
-
-            <View style={styles.separator} />
-
-            <TouchableOpacity style={styles.cardRow} activeOpacity={0.6}>
-              <IconSymbol name="person.2.fill" size={18} color="#8E8E93" />
-              <ThemedText style={styles.rowLabelIcon}>Capacity</ThemedText>
-              <View style={styles.rowRight}>
-                <ThemedText style={styles.rowValue}>Unlimited</ThemedText>
-                <IconSymbol name="chevron.down" size={14} color="#8E8E93" />
-              </View>
-            </TouchableOpacity>
-          </View>
+            ))
+          )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      )}
+
+      {/* Register button */}
+      <View style={styles.footer}>
+        <TouchableOpacity
+          style={styles.registerButton}
+          activeOpacity={0.85}
+          onPress={() => { haptics.medium(); router.push('/(tabs)'); }}
+        >
+          <ThemedText style={styles.registerButtonText}>Register</ThemedText>
+        </TouchableOpacity>
+      </View>
     </LinearGradient>
   );
 }
@@ -153,135 +168,79 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  flex: {
+  header: {
+    paddingTop: 64,
+    paddingBottom: 20,
+    alignItems: 'center',
+  },
+  title: {
+    fontSize: 18,
+    fontFamily: 'DMSans_600SemiBold',
+    color: '#FFFFFF',
+  },
+  centered: {
     flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 40,
+    paddingHorizontal: 20,
+    paddingBottom: 20,
   },
-  header: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 60,
-    paddingBottom: 16,
+    paddingVertical: 14,
+    gap: 14,
   },
-  avatarContainer: {
-    width: 36,
-    height: 36,
-    position: 'relative',
+  thumbnail: {
+    width: 60,
+    height: 60,
+    borderRadius: 10,
   },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-  },
-  onlineDot: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#34C759',
-    borderWidth: 2,
-    borderColor: '#C8C8CE',
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: '#1C1C1E',
-  },
-  imageUpload: {
-    width: '100%',
-    height: 200,
-    borderRadius: 16,
-    marginBottom: 16,
-    position: 'relative',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  imagePlaceholder: {
+  rowText: {
     flex: 1,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.85)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  editBadge: {
-    position: 'absolute',
-    bottom: -4,
-    right: -4,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#3C3C3E',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#C8C8CE',
-  },
-  card: {
-    backgroundColor: 'rgba(255, 255, 255, 0.75)',
-    borderRadius: 14,
-    marginBottom: 12,
-    overflow: 'hidden',
-  },
-  cardRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(0, 0, 0, 0.12)',
-    marginLeft: 16,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 12,
-  },
-  eventNameInput: {
-    flex: 1,
-    fontSize: 20,
-    fontWeight: '600',
-    color: '#1C1C1E',
-    padding: 0,
-  },
-  rowLabel: {
-    fontSize: 15,
-    color: '#1C1C1E',
-    flex: 1,
-  },
-  rowLabelIcon: {
-    fontSize: 15,
-    color: '#8E8E93',
-    marginLeft: 10,
-    flex: 1,
-  },
-  rowValue: {
-    fontSize: 15,
-    color: '#8E8E93',
-  },
-  rowRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 4,
   },
-  sectionHeader: {
+  eventTitle: {
+    fontSize: 16,
+    fontFamily: 'DMSans_600SemiBold',
+    color: '#FFFFFF',
+  },
+  eventDate: {
     fontSize: 13,
-    fontWeight: '500',
-    color: 'rgba(60, 60, 67, 0.6)',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 8,
-    marginLeft: 16,
+    fontFamily: 'DMSans_400Regular',
+    color: 'rgba(255,255,255,0.5)',
+  },
+  emptyState: {
+    paddingTop: 60,
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyText: {
+    fontSize: 17,
+    fontFamily: 'DMSans_600SemiBold',
+    color: '#FFFFFF',
+  },
+  emptySubtext: {
+    fontSize: 14,
+    fontFamily: 'DMSans_400Regular',
+    color: 'rgba(255,255,255,0.45)',
+  },
+  footer: {
+    paddingHorizontal: 20,
+    paddingBottom: 36,
+    paddingTop: 12,
+  },
+  registerButton: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 50,
+    paddingVertical: 16,
+    alignItems: 'center',
+  },
+  registerButtonText: {
+    fontSize: 16,
+    fontFamily: 'DMSans_600SemiBold',
+    color: '#1A1A1A',
   },
 });

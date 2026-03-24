@@ -5,15 +5,18 @@ import {
   ScrollView,
   ActivityIndicator,
   View,
-  Image,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ThemedText } from '@/components/themed-text';
 import { EventCard, type EventCardData } from '@/components/event-card';
+import { CoverImage } from '@/components/cover-image';
+import { CityInfo } from '@/components/city-info';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/use-auth';
 import { SarajevoColors } from '@/constants/theme';
+import { CITIES, DEFAULT_CITY_ID } from '@/constants/cities';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { haptics } from '@/hooks/use-haptics';
 
 type DateIdea = EventCardData & {
   creator_id: string;
@@ -75,6 +78,8 @@ export default function Explore() {
   const [ideas, setIdeas] = useState<DateIdea[]>([]);
   const [loading, setLoading] = useState(true);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [selectedCityId, setSelectedCityId] = useState(DEFAULT_CITY_ID);
+  const selectedCity = CITIES.find((c) => c.id === selectedCityId) || CITIES[0];
 
   useFocusEffect(
     useCallback(() => {
@@ -113,25 +118,29 @@ export default function Explore() {
     const ideaIds = ideasData.map((i) => i.id);
     const { data: participants } = await supabase
       .from('date_idea_participants')
-      .select('date_idea_id, user_id')
+      .select('date_idea_id, user_id, status')
       .in('date_idea_id', ideaIds);
 
     const creatorIds = [...new Set(ideasData.map((i) => i.creator_id))];
     const { data: profiles } = await supabase
       .from('profiles')
-      .select('id, name')
+      .select('id, name, image_path')
       .in('id', creatorIds);
 
-    const profileMap = new Map(profiles?.map((p) => [p.id, p.name]) || []);
+    const profileMap = new Map(profiles?.map((p) => [p.id, { name: p.name, image_path: p.image_path }]) || []);
 
     const enriched: DateIdea[] = ideasData.map((idea) => {
       const ideaParticipants = participants?.filter((p) => p.date_idea_id === idea.id) || [];
+      const acceptedCount = ideaParticipants.filter((p) => (p as any).status === 'accepted').length;
       return {
         ...idea,
-        participant_count: ideaParticipants.length,
+        participant_count: acceptedCount,
         has_joined: ideaParticipants.some((p) => p.user_id === user.id),
         is_creator: idea.creator_id === user.id,
-        creator_name: profileMap.get(idea.creator_id) || null,
+        creator_name: profileMap.get(idea.creator_id)?.name || null,
+        creator_image_url: profileMap.get(idea.creator_id)?.image_path
+          ? supabase.storage.from('images').getPublicUrl(profileMap.get(idea.creator_id)!.image_path!).data.publicUrl
+          : null,
       };
     });
 
@@ -155,24 +164,44 @@ export default function Explore() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.headerLeft}>
-            {avatarUrl ? (
-              <Image source={{ uri: avatarUrl }} style={styles.avatar} />
-            ) : (
-              <View style={styles.avatarFallback}>
-                <ThemedText style={styles.avatarText}>
-                  {user?.email?.[0]?.toUpperCase() || '?'}
+        {/* City Cover */}
+        <CoverImage
+          imageUrl={selectedCity.imageUrl}
+          onSearchPress={() => {}}
+          onMorePress={() => router.push('/(tabs)/settings')}
+        />
+        <CityInfo city={selectedCity} />
+
+        {/* City Selector */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.citySelector}
+        >
+          {CITIES.map((city) => {
+            const isSelected = city.id === selectedCityId;
+            return (
+              <TouchableOpacity
+                key={city.id}
+                style={[
+                  styles.cityPill,
+                  isSelected && styles.cityPillSelected,
+                ]}
+                onPress={() => { haptics.selection(); setSelectedCityId(city.id); }}
+                activeOpacity={0.7}
+              >
+                <ThemedText
+                  style={[
+                    styles.cityPillText,
+                    isSelected && styles.cityPillTextSelected,
+                  ]}
+                >
+                  {city.name}
                 </ThemedText>
-              </View>
-            )}
-            <ThemedText style={styles.headerTitle}>Discover</ThemedText>
-          </View>
-          <TouchableOpacity style={styles.headerIcon} onPress={() => router.push('/(tabs)/settings')}>
-            <IconSymbol size={22} name="gearshape.fill" color={SarajevoColors.textSecondary} />
-          </TouchableOpacity>
-        </View>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
         {/* Timeline sections */}
         {dayGroups.length === 0 ? (
@@ -203,7 +232,7 @@ export default function Explore() {
       {/* FAB */}
       <TouchableOpacity
         style={styles.fab}
-        onPress={() => router.push('/(tabs)/create')}
+        onPress={() => { haptics.medium(); router.push('/(tabs)/create-event'); }}
         activeOpacity={0.85}
       >
         <IconSymbol size={26} name="plus" color="#fff" />
@@ -227,49 +256,28 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
   },
 
-  // Header
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 60,
-    paddingBottom: 8,
+  // City selector pills
+  citySelector: {
     paddingHorizontal: 20,
+    paddingBottom: 8,
+    gap: 8,
   },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+  cityPill: {
+    backgroundColor: SarajevoColors.border,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  cityPillSelected: {
+    backgroundColor: SarajevoColors.ctaBackground,
   },
-  avatarFallback: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#F2F2F7',
-    justifyContent: 'center',
-    alignItems: 'center',
+  cityPillText: {
+    fontFamily: 'DMSans_500Medium',
+    fontSize: 14,
+    color: SarajevoColors.textSecondary,
   },
-  avatarText: {
-    fontFamily: 'DMSans_600SemiBold',
-    fontSize: 15,
-    color: SarajevoColors.textPrimary,
-  },
-  headerTitle: {
-    fontFamily: 'DMSans_600SemiBold',
-    fontSize: 22,
-    color: SarajevoColors.textPrimary,
-  },
-  headerIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
+  cityPillTextSelected: {
+    color: SarajevoColors.ctaText,
   },
 
   // Day section header

@@ -46,18 +46,21 @@ export type Database = {
           date_idea_id: string
           id: string
           joined_at: string | null
+          status: string
           user_id: string
         }
         Insert: {
           date_idea_id: string
           id?: string
           joined_at?: string | null
+          status?: string
           user_id: string
         }
         Update: {
           date_idea_id?: string
           id?: string
           joined_at?: string | null
+          status?: string
           user_id?: string
         }
         Relationships: [
@@ -233,6 +236,60 @@ export type Database = {
             referencedColumns: ["bbl"]
           },
         ]
+      }
+      notifications: {
+        Row: {
+          id: string
+          user_id: string
+          type: string
+          title: string
+          body: string | null
+          data: Record<string, string>
+          read: boolean
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          type: string
+          title: string
+          body?: string | null
+          data?: Record<string, string>
+          read?: boolean
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          type?: string
+          title?: string
+          body?: string | null
+          data?: Record<string, string>
+          read?: boolean
+          created_at?: string
+        }
+        Relationships: []
+      }
+      push_tokens: {
+        Row: {
+          id: string
+          user_id: string
+          token: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          token: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          token?: string
+          created_at?: string
+        }
+        Relationships: []
       }
       messages: {
         Row: {

@@ -1,8 +1,10 @@
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, TouchableOpacity } from 'react-native';
 import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
 import { ThemedText } from '@/components/themed-text';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { SarajevoColors } from '@/constants/theme';
+import { haptics } from '@/hooks/use-haptics';
 
 export type EventCardData = {
   id: string;
@@ -12,6 +14,7 @@ export type EventCardData = {
   max_participants: number;
   participant_count: number;
   creator_name: string | null;
+  creator_image_url?: string | null;
 };
 
 // Keyword-matched cover images
@@ -69,13 +72,18 @@ export function EventCard({
   event: EventCardData;
   index?: number;
 }) {
+  const router = useRouter();
   const hostName = event.creator_name || 'Someone';
   const hostColor = getHostColor(hostName);
   const spotsLeft = event.max_participants - event.participant_count;
   const coverUri = getCoverImage(event.title, index);
 
   return (
-    <View style={styles.card}>
+    <TouchableOpacity
+      style={styles.card}
+      activeOpacity={0.7}
+      onPress={() => { haptics.light(); router.push(`/event/${event.id}`); }}
+    >
       {/* Square thumbnail */}
       <Image
         source={{ uri: coverUri }}
@@ -89,11 +97,19 @@ export function EventCard({
         {/* Host row: avatar + name (left), spots tag (right) */}
         <View style={styles.hostRow}>
           <View style={styles.hostLeft}>
-            <View style={[styles.hostDot, { backgroundColor: hostColor }]}>
-              <ThemedText style={styles.hostDotText}>
-                {hostName[0]?.toLowerCase()}
-              </ThemedText>
-            </View>
+            {event.creator_image_url ? (
+              <Image
+                source={{ uri: event.creator_image_url }}
+                style={styles.hostDot}
+                contentFit="cover"
+              />
+            ) : (
+              <View style={[styles.hostDot, { backgroundColor: hostColor }]}>
+                <ThemedText style={styles.hostDotText}>
+                  {hostName[0]?.toLowerCase()}
+                </ThemedText>
+              </View>
+            )}
             <ThemedText style={styles.hostName} numberOfLines={1}>
               {hostName}
             </ThemedText>
@@ -136,7 +152,7 @@ export function EventCard({
           )}
         </View>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 }
 
