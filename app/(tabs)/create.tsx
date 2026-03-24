@@ -1,270 +1,287 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  Alert,
+  View,
+  Image,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { router } from 'expo-router';
-import { ThemedView } from '@/components/themed-view';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ThemedText } from '@/components/themed-text';
-import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/hooks/use-auth';
+import { IconSymbol } from '@/components/ui/icon-symbol';
 import { SarajevoColors } from '@/constants/theme';
+import { useAuth } from '@/hooks/use-auth';
+import { supabase } from '@/lib/supabase';
 
-export default function CreateIdea() {
+export default function CreateEvent() {
   const { user } = useAuth();
-  const [title, setTitle] = useState('');
-  const [location, setLocation] = useState('');
-  const [dateStr, setDateStr] = useState('');
-  const [timeStr, setTimeStr] = useState('');
-  const [maxParticipants, setMaxParticipants] = useState(2);
-  const [loading, setLoading] = useState(false);
+  const [eventName, setEventName] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
 
-  const handlePost = async () => {
-    if (!title.trim()) {
-      Alert.alert('Error', 'Give your date idea a title');
-      return;
-    }
+  useEffect(() => {
     if (!user) return;
-
-    setLoading(true);
-
-    // Parse date/time if provided
-    let dateTime: string | null = null;
-    if (dateStr) {
-      try {
-        const combined = timeStr ? `${dateStr} ${timeStr}` : dateStr;
-        const parsed = new Date(combined);
-        if (!isNaN(parsed.getTime())) {
-          dateTime = parsed.toISOString();
+    supabase
+      .from('profiles')
+      .select('image_path')
+      .eq('id', user.id)
+      .single()
+      .then(({ data }) => {
+        if (data?.image_path) {
+          const { data: urlData } = supabase.storage.from('images').getPublicUrl(data.image_path);
+          setAvatarUrl(urlData.publicUrl);
         }
-      } catch {
-        // ignore parse errors
-      }
-    }
-
-    const { error } = await supabase.from('date_ideas').insert({
-      creator_id: user.id,
-      title: title.trim(),
-      location: location.trim() || null,
-      date_time: dateTime,
-      max_participants: maxParticipants,
-    });
-
-    setLoading(false);
-
-    if (error) {
-      Alert.alert('Error', error.message);
-    } else {
-      setTitle('');
-      setLocation('');
-      setDateStr('');
-      setTimeStr('');
-      setMaxParticipants(2);
-      Alert.alert('Posted!', 'Your date idea is live.', [
-        { text: 'OK', onPress: () => router.navigate('/(tabs)/ideas') },
-      ]);
-    }
-  };
+      });
+  }, [user?.id]);
 
   return (
-    <KeyboardAvoidingView
+    <LinearGradient
+      colors={['#C8C8CE', '#A8A8B0', '#B0B0B8']}
+      locations={[0, 0.5, 1]}
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        bounces={false}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <ThemedView style={styles.header}>
-          <ThemedText style={styles.brand}>sarajevo</ThemedText>
-          <ThemedText style={styles.title}>Plan a date</ThemedText>
-          <ThemedText style={styles.subtitle}>Describe your idea and let others join.</ThemedText>
-        </ThemedView>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          bounces={false}
+        >
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={styles.avatarContainer}>
+              {avatarUrl ? (
+                <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+              ) : (
+                <View style={[styles.avatar, { backgroundColor: '#3C3C3E' }]} />
+              )}
+              <View style={styles.onlineDot} />
+            </View>
+            <ThemedText style={styles.headerTitle}>Create Event</ThemedText>
+            <View style={{ width: 36 }} />
+          </View>
 
-        <ThemedView style={styles.form}>
-          <ThemedView style={styles.fieldGroup}>
-            <ThemedText style={styles.label}>What's the plan?</ThemedText>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. Coffee & walk in the park"
-              placeholderTextColor={SarajevoColors.placeholder}
-              value={title}
-              onChangeText={setTitle}
-              autoFocus
-            />
-            <ThemedView style={styles.fieldLine} />
-          </ThemedView>
-
-          <ThemedView style={styles.fieldGroup}>
-            <ThemedText style={styles.label}>Where?</ThemedText>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. West Village, NY"
-              placeholderTextColor={SarajevoColors.placeholder}
-              value={location}
-              onChangeText={setLocation}
-            />
-            <ThemedView style={styles.fieldLine} />
-          </ThemedView>
-
-          <ThemedView style={styles.fieldGroup}>
-            <ThemedText style={styles.label}>When? (optional)</ThemedText>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. 2026-03-28"
-              placeholderTextColor={SarajevoColors.placeholder}
-              value={dateStr}
-              onChangeText={setDateStr}
-            />
-            <ThemedView style={styles.fieldLine} />
-          </ThemedView>
-
-          <ThemedView style={styles.fieldGroup}>
-            <ThemedText style={styles.label}>Time? (optional)</ThemedText>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. 3:00 PM"
-              placeholderTextColor={SarajevoColors.placeholder}
-              value={timeStr}
-              onChangeText={setTimeStr}
-            />
-            <ThemedView style={styles.fieldLine} />
-          </ThemedView>
-
-          <ThemedView style={styles.fieldGroup}>
-            <ThemedText style={styles.label}>Max people</ThemedText>
-            <ThemedView style={styles.stepperRow}>
-              <TouchableOpacity
-                style={styles.stepperButton}
-                onPress={() => setMaxParticipants(Math.max(2, maxParticipants - 1))}
-              >
-                <ThemedText style={styles.stepperText}>-</ThemedText>
-              </TouchableOpacity>
-              <ThemedText style={styles.stepperValue}>{maxParticipants}</ThemedText>
-              <TouchableOpacity
-                style={styles.stepperButton}
-                onPress={() => setMaxParticipants(Math.min(6, maxParticipants + 1))}
-              >
-                <ThemedText style={styles.stepperText}>+</ThemedText>
-              </TouchableOpacity>
-            </ThemedView>
-          </ThemedView>
-        </ThemedView>
-
-        <ThemedView style={styles.actions}>
-          <TouchableOpacity
-            style={[styles.ctaButton, loading && { opacity: 0.7 }]}
-            onPress={handlePost}
-            disabled={loading}
-          >
-            <ThemedText style={styles.ctaText}>
-              {loading ? 'Posting...' : 'Post'}
-            </ThemedText>
+          {/* Image Upload */}
+          <TouchableOpacity style={styles.imageUpload} activeOpacity={0.7}>
+            <View style={styles.imagePlaceholder}>
+              <IconSymbol name="camera.fill" size={40} color="#B0B0B8" />
+            </View>
+            <View style={styles.editBadge}>
+              <IconSymbol name="pencil" size={14} color="#FFFFFF" />
+            </View>
           </TouchableOpacity>
-        </ThemedView>
-      </ScrollView>
-    </KeyboardAvoidingView>
+
+          {/* Event Name + Date/Time Card */}
+          <View style={styles.card}>
+            <View style={styles.cardRow}>
+              <TextInput
+                style={styles.eventNameInput}
+                placeholder="Event Name"
+                placeholderTextColor="#8E8E93"
+                value={eventName}
+                onChangeText={setEventName}
+              />
+            </View>
+
+            <View style={styles.separator} />
+
+            <View style={styles.cardRow}>
+              <View style={[styles.dot, { backgroundColor: '#34C759' }]} />
+              <ThemedText style={styles.rowLabel}>Start</ThemedText>
+              <ThemedText style={styles.rowValue}>Thu, Jun 26 at 6:00 AM</ThemedText>
+            </View>
+
+            <View style={styles.separator} />
+
+            <View style={styles.cardRow}>
+              <View style={[styles.dot, { backgroundColor: '#FF3B30' }]} />
+              <ThemedText style={styles.rowLabel}>End</ThemedText>
+              <ThemedText style={styles.rowValue}>7:00 AM</ThemedText>
+            </View>
+          </View>
+
+          {/* Location + Description Card */}
+          <View style={styles.card}>
+            <TouchableOpacity style={styles.cardRow} activeOpacity={0.6}>
+              <IconSymbol name="location.fill" size={18} color="#8E8E93" />
+              <ThemedText style={styles.rowLabelIcon}>Choose Location</ThemedText>
+            </TouchableOpacity>
+
+            <View style={styles.separator} />
+
+            <TouchableOpacity style={styles.cardRow} activeOpacity={0.6}>
+              <IconSymbol name="text.alignleft" size={18} color="#8E8E93" />
+              <ThemedText style={styles.rowLabelIcon}>Add Description</ThemedText>
+            </TouchableOpacity>
+          </View>
+
+          {/* Options Section */}
+          <ThemedText style={styles.sectionHeader}>Options</ThemedText>
+
+          <View style={styles.card}>
+            <TouchableOpacity style={styles.cardRow} activeOpacity={0.6}>
+              <IconSymbol name="eye.fill" size={18} color="#8E8E93" />
+              <ThemedText style={styles.rowLabelIcon}>Visibility</ThemedText>
+              <View style={styles.rowRight}>
+                <ThemedText style={styles.rowValue}>Public</ThemedText>
+                <IconSymbol name="chevron.down" size={14} color="#8E8E93" />
+              </View>
+            </TouchableOpacity>
+
+            <View style={styles.separator} />
+
+            <TouchableOpacity style={styles.cardRow} activeOpacity={0.6}>
+              <IconSymbol name="person.2.fill" size={18} color="#8E8E93" />
+              <ThemedText style={styles.rowLabelIcon}>Capacity</ThemedText>
+              <View style={styles.rowRight}>
+                <ThemedText style={styles.rowValue}>Unlimited</ThemedText>
+                <IconSymbol name="chevron.down" size={14} color="#8E8E93" />
+              </View>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: SarajevoColors.background,
+  },
+  flex: {
+    flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 32,
+    paddingHorizontal: 16,
     paddingBottom: 40,
-    flexGrow: 1,
   },
   header: {
-    paddingTop: 64,
-    paddingBottom: 32,
-    gap: 4,
-  },
-  brand: {
-    fontFamily: 'DMSans_500Medium',
-    fontSize: 13,
-    letterSpacing: 3,
-    color: SarajevoColors.textSecondary,
-    marginBottom: 8,
-  },
-  title: {
-    fontFamily: 'PlayfairDisplay_400Regular',
-    fontSize: 32,
-    color: SarajevoColors.textPrimary,
-  },
-  subtitle: {
-    fontFamily: 'DMSans_400Regular',
-    fontSize: 15,
-    color: SarajevoColors.textSecondary,
-  },
-  form: {
-    gap: 28,
-  },
-  fieldGroup: {
-    gap: 8,
-  },
-  label: {
-    fontFamily: 'DMSans_500Medium',
-    fontSize: 13,
-    color: SarajevoColors.textSecondary,
-  },
-  input: {
-    fontFamily: 'DMSans_400Regular',
-    fontSize: 16,
-    color: SarajevoColors.textPrimary,
-    padding: 0,
-  },
-  fieldLine: {
-    height: 1,
-    backgroundColor: SarajevoColors.border,
-  },
-  stepperRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 20,
-    paddingTop: 4,
+    justifyContent: 'space-between',
+    paddingTop: 60,
+    paddingBottom: 16,
   },
-  stepperButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: '#F0EEEB',
+  avatarContainer: {
+    width: 36,
+    height: 36,
+    position: 'relative',
+  },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+  },
+  onlineDot: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#34C759',
+    borderWidth: 2,
+    borderColor: '#C8C8CE',
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#1C1C1E',
+  },
+  imageUpload: {
+    width: '100%',
+    height: 200,
+    borderRadius: 16,
+    marginBottom: 16,
+    position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  imagePlaceholder: {
+    flex: 1,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepperText: {
-    fontFamily: 'DMSans_500Medium',
-    fontSize: 20,
-    color: SarajevoColors.textPrimary,
-  },
-  stepperValue: {
-    fontFamily: 'DMSans_600SemiBold',
-    fontSize: 20,
-    color: SarajevoColors.textPrimary,
-    minWidth: 24,
-    textAlign: 'center',
-  },
-  actions: {
-    marginTop: 'auto' as any,
-    paddingTop: 32,
-  },
-  ctaButton: {
-    backgroundColor: SarajevoColors.ctaBackground,
-    borderRadius: 12,
-    paddingVertical: 16,
+  editBadge: {
+    position: 'absolute',
+    bottom: -4,
+    right: -4,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#3C3C3E',
     alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#C8C8CE',
   },
-  ctaText: {
-    fontFamily: 'DMSans_600SemiBold',
+  card: {
+    backgroundColor: 'rgba(255, 255, 255, 0.75)',
+    borderRadius: 14,
+    marginBottom: 12,
+    overflow: 'hidden',
+  },
+  cardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+  },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(0, 0, 0, 0.12)',
+    marginLeft: 16,
+  },
+  dot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginRight: 12,
+  },
+  eventNameInput: {
+    flex: 1,
+    fontSize: 20,
+    fontWeight: '600',
+    color: '#1C1C1E',
+    padding: 0,
+  },
+  rowLabel: {
     fontSize: 15,
-    color: SarajevoColors.ctaText,
+    color: '#1C1C1E',
+    flex: 1,
+  },
+  rowLabelIcon: {
+    fontSize: 15,
+    color: '#8E8E93',
+    marginLeft: 10,
+    flex: 1,
+  },
+  rowValue: {
+    fontSize: 15,
+    color: '#8E8E93',
+  },
+  rowRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  sectionHeader: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: 'rgba(60, 60, 67, 0.6)',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 8,
+    marginLeft: 16,
   },
 });

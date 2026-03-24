@@ -43,8 +43,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   title: {
-    fontFamily: 'PlayfairDisplay_400Regular',
-    fontSize: 32,
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 28,
     color: SarajevoColors.textPrimary,
   },
   content: {

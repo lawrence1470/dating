@@ -28,13 +28,15 @@ export const Colors = {
 };
 
 export const SarajevoColors = {
-  background: '#FAF8F5',
+  background: '#FFFFFF',
   textPrimary: '#1A1A1A',
-  textSecondary: '#6E6E6E',
-  placeholder: '#B5B5B5',
-  border: '#E8E5E1',
+  textSecondary: '#8E8E93',
+  placeholder: '#C7C7CC',
+  border: '#F2F2F7',
   ctaBackground: '#1A1A1A',
-  ctaText: '#FAF8F5',
+  ctaText: '#FFFFFF',
+  accent: '#FF6723',
+  success: '#34C759',
 };
 
 export const Fonts = Platform.select({

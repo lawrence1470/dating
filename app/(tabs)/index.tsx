@@ -1,123 +1,214 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
-  FlatList,
-  Dimensions,
+  ActivityIndicator,
+  View,
+  Image,
 } from 'react-native';
-import { Image } from 'expo-image';
-import { ThemedView } from '@/components/themed-view';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ThemedText } from '@/components/themed-text';
+import { EventCard, type EventCardData } from '@/components/event-card';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/hooks/use-auth';
 import { SarajevoColors } from '@/constants/theme';
+import { IconSymbol } from '@/components/ui/icon-symbol';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-type Profile = {
-  id: string;
-  name: string;
-  age: number;
-  bio: string | null;
-  location: string | null;
-  image_path: string | null;
+type DateIdea = EventCardData & {
+  creator_id: string;
+  created_at: string | null;
+  has_joined: boolean;
+  is_creator: boolean;
 };
 
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL!;
+/** Returns "Today / Wednesday", "Tomorrow / Thursday", "Friday", etc. */
+function getDayLabel(dateStr: string): string {
+  const d = new Date(dateStr);
+  const now = new Date();
+  const eventDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((eventDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  const weekday = d.toLocaleDateString([], { weekday: 'long' });
 
-function getImageUrl(imagePath: string) {
-  return `${SUPABASE_URL}/storage/v1/object/public/images/${imagePath}`;
+  if (diffDays === 0) return `Today / ${weekday}`;
+  if (diffDays === 1) return `Tomorrow / ${weekday}`;
+  if (diffDays > 1 && diffDays < 7) return weekday;
+
+  const dateLabel = d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `${dateLabel} / ${weekday}`;
 }
 
-export default function HomeScreen() {
-  const [profiles, setProfiles] = useState<Profile[]>([]);
+function getDateKey(dateStr: string): string {
+  const d = new Date(dateStr);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
-  useEffect(() => {
-    fetchProfiles();
-  }, []);
+type DayGroup = { key: string; label: string; ideas: DateIdea[] };
 
-  const fetchProfiles = async () => {
-    const { data } = await supabase
+function groupByDay(ideas: DateIdea[]): DayGroup[] {
+  const groups = new Map<string, { label: string; ideas: DateIdea[] }>();
+
+  for (const idea of ideas) {
+    if (!idea.date_time) continue;
+    const key = getDateKey(idea.date_time);
+    if (!groups.has(key)) {
+      groups.set(key, { label: getDayLabel(idea.date_time), ideas: [] });
+    }
+    groups.get(key)!.ideas.push(idea);
+  }
+
+  const noDate = ideas.filter((i) => !i.date_time);
+  const sorted = [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, { label, ideas: dayIdeas }]) => ({ key, label, ideas: dayIdeas }));
+
+  if (noDate.length > 0) {
+    sorted.push({ key: 'no-date', label: 'Upcoming', ideas: noDate });
+  }
+  return sorted;
+}
+
+export default function Explore() {
+  const { user } = useAuth();
+  const router = useRouter();
+  const [ideas, setIdeas] = useState<DateIdea[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchIdeas();
+      fetchAvatar();
+    }, [user?.id])
+  );
+
+  const fetchAvatar = async () => {
+    if (!user) return;
+    const { data: profile } = await supabase
       .from('profiles')
-      .select('*')
-      .order('created_at', { ascending: true });
+      .select('image_path')
+      .eq('id', user.id)
+      .single();
 
-    if (data) setProfiles(data);
+    if (profile?.image_path) {
+      const { data } = supabase.storage.from('images').getPublicUrl(profile.image_path);
+      setAvatarUrl(data.publicUrl);
+    }
   };
 
-  // Split: first 5 for horizontal row, rest for list
-  const featured = profiles.slice(0, 5);
-  const rest = profiles.slice(5);
+  const fetchIdeas = async () => {
+    if (!user) return;
+
+    const { data: ideasData } = await supabase
+      .from('date_ideas')
+      .select('*')
+      .order('date_time', { ascending: true });
+
+    if (!ideasData) {
+      setLoading(false);
+      return;
+    }
+
+    const ideaIds = ideasData.map((i) => i.id);
+    const { data: participants } = await supabase
+      .from('date_idea_participants')
+      .select('date_idea_id, user_id')
+      .in('date_idea_id', ideaIds);
+
+    const creatorIds = [...new Set(ideasData.map((i) => i.creator_id))];
+    const { data: profiles } = await supabase
+      .from('profiles')
+      .select('id, name')
+      .in('id', creatorIds);
+
+    const profileMap = new Map(profiles?.map((p) => [p.id, p.name]) || []);
+
+    const enriched: DateIdea[] = ideasData.map((idea) => {
+      const ideaParticipants = participants?.filter((p) => p.date_idea_id === idea.id) || [];
+      return {
+        ...idea,
+        participant_count: ideaParticipants.length,
+        has_joined: ideaParticipants.some((p) => p.user_id === user.id),
+        is_creator: idea.creator_id === user.id,
+        creator_name: profileMap.get(idea.creator_id) || null,
+      };
+    });
+
+    setIdeas(enriched);
+    setLoading(false);
+  };
+
+  const dayGroups = groupByDay(ideas);
+
+  if (loading) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator size="large" color={SarajevoColors.textPrimary} />
+      </View>
+    );
+  }
 
   return (
-    <ThemedView style={styles.container}>
+    <View style={styles.container}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
         {/* Header */}
-        <ThemedView style={styles.header}>
-          <ThemedText style={styles.title}>Discover</ThemedText>
-        </ThemedView>
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            {avatarUrl ? (
+              <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+            ) : (
+              <View style={styles.avatarFallback}>
+                <ThemedText style={styles.avatarText}>
+                  {user?.email?.[0]?.toUpperCase() || '?'}
+                </ThemedText>
+              </View>
+            )}
+            <ThemedText style={styles.headerTitle}>Discover</ThemedText>
+          </View>
+          <TouchableOpacity style={styles.headerIcon} onPress={() => router.push('/(tabs)/settings')}>
+            <IconSymbol size={22} name="gearshape.fill" color={SarajevoColors.textSecondary} />
+          </TouchableOpacity>
+        </View>
 
-        {/* Horizontal scroll section */}
-        <ThemedText style={styles.sectionTitle}>New around you</ThemedText>
-        <FlatList
-          data={featured}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.horizontalList}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <TouchableOpacity style={styles.hCard} activeOpacity={0.9}>
-              {item.image_path && (
-                <Image
-                  source={{ uri: getImageUrl(item.image_path) }}
-                  style={styles.hCardImage}
-                  contentFit="cover"
-                />
-              )}
-              <ThemedView style={styles.hCardInfo}>
-                <ThemedText style={styles.hCardName} numberOfLines={1}>{item.name}, {item.age}</ThemedText>
-                {item.location && (
-                  <ThemedText style={styles.hCardLocation} numberOfLines={1}>
-                    {item.location.split(',')[0]}
-                  </ThemedText>
-                )}
-              </ThemedView>
-            </TouchableOpacity>
-          )}
-        />
-
-        {/* Vertical list section */}
-        <ThemedText style={[styles.sectionTitle, { marginTop: 28 }]}>People you might like</ThemedText>
-        <ThemedView style={styles.verticalList}>
-          {rest.map((profile) => (
-            <TouchableOpacity key={profile.id} style={styles.listRow} activeOpacity={0.8}>
-              <ThemedView style={styles.listImageWrap}>
-                {profile.image_path && (
-                  <Image
-                    source={{ uri: getImageUrl(profile.image_path) }}
-                    style={styles.listImage}
-                    contentFit="cover"
-                  />
-                )}
-              </ThemedView>
-              <ThemedView style={styles.listInfo}>
-                <ThemedText style={styles.listName}>{profile.name}, {profile.age}</ThemedText>
-                {profile.bio && (
-                  <ThemedText style={styles.listBio} numberOfLines={2}>{profile.bio}</ThemedText>
-                )}
-                {profile.location && (
-                  <ThemedText style={styles.listLocation}>{profile.location}</ThemedText>
-                )}
-              </ThemedView>
-            </TouchableOpacity>
-          ))}
-        </ThemedView>
-
+        {/* Timeline sections */}
+        {dayGroups.length === 0 ? (
+          <View style={styles.emptyState}>
+            <ThemedText style={styles.emptyTitle}>No dates yet</ThemedText>
+            <ThemedText style={styles.emptySubtitle}>
+              Be the first to post a date idea!
+            </ThemedText>
+          </View>
+        ) : (
+          dayGroups.map((group) => (
+            <View key={group.key}>
+              <View style={styles.daySectionHeader}>
+                <ThemedText style={styles.daySectionTitle}>
+                  {group.label}
+                </ThemedText>
+              </View>
+              <View style={styles.cardList}>
+                {group.ideas.map((idea, i) => (
+                  <EventCard key={idea.id} event={idea} index={i} />
+                ))}
+              </View>
+            </View>
+          ))
+        )}
       </ScrollView>
-    </ThemedView>
+
+      {/* FAB */}
+      <TouchableOpacity
+        style={styles.fab}
+        onPress={() => router.push('/(tabs)/create')}
+        activeOpacity={0.85}
+      >
+        <IconSymbol size={26} name="plus" color="#fff" />
+      </TouchableOpacity>
+    </View>
   );
 }
 
@@ -126,99 +217,114 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: SarajevoColors.background,
   },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: SarajevoColors.background,
+  },
   scrollContent: {
-    paddingBottom: 32,
+    paddingBottom: 100,
   },
+
+  // Header
   header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     paddingTop: 60,
-    paddingBottom: 20,
+    paddingBottom: 8,
     paddingHorizontal: 20,
   },
-  title: {
-    fontFamily: 'PlayfairDisplay_400Regular',
-    fontSize: 32,
-    color: SarajevoColors.textPrimary,
-  },
-  sectionTitle: {
-    fontFamily: 'DMSans_600SemiBold',
-    fontSize: 17,
-    color: SarajevoColors.textPrimary,
-    paddingHorizontal: 20,
-    marginBottom: 14,
-  },
-
-  // Horizontal cards
-  horizontalList: {
-    paddingHorizontal: 20,
-    gap: 12,
-  },
-  hCard: {
-    width: 130,
-  },
-  hCardImage: {
-    width: 130,
-    height: 170,
-    borderRadius: 12,
-    backgroundColor: '#E8E5E1',
-  },
-  hCardInfo: {
-    marginTop: 8,
-    gap: 2,
-  },
-  hCardName: {
-    fontFamily: 'DMSans_600SemiBold',
-    fontSize: 14,
-    color: SarajevoColors.textPrimary,
-  },
-  hCardLocation: {
-    fontFamily: 'DMSans_400Regular',
-    fontSize: 12,
-    color: SarajevoColors.textSecondary,
-  },
-
-  // Vertical list
-  verticalList: {
-    paddingHorizontal: 20,
-    gap: 4,
-  },
-  listRow: {
+  headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    gap: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: SarajevoColors.border,
+    gap: 12,
   },
-  listImageWrap: {
-    width: 100,
-    height: 70,
-    borderRadius: 10,
-    overflow: 'hidden',
-    backgroundColor: '#E8E5E1',
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
   },
-  listImage: {
-    width: '100%',
-    height: '100%',
+  avatarFallback: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F2F2F7',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  listInfo: {
-    flex: 1,
-    gap: 3,
-  },
-  listName: {
+  avatarText: {
     fontFamily: 'DMSans_600SemiBold',
-    fontSize: 16,
+    fontSize: 15,
     color: SarajevoColors.textPrimary,
   },
-  listBio: {
-    fontFamily: 'DMSans_400Regular',
-    fontSize: 13,
-    lineHeight: 18,
-    color: SarajevoColors.textSecondary,
+  headerTitle: {
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 22,
+    color: SarajevoColors.textPrimary,
   },
-  listLocation: {
-    fontFamily: 'DMSans_400Regular',
-    fontSize: 12,
-    color: SarajevoColors.placeholder,
+  headerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 
+  // Day section header
+  daySectionHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 24,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E8E8ED',
+  },
+  daySectionTitle: {
+    fontFamily: 'DMSans_500Medium',
+    fontSize: 14,
+    color: SarajevoColors.textSecondary,
+    letterSpacing: 0.2,
+  },
+
+  // Card list
+  cardList: {
+    paddingHorizontal: 20,
+  },
+
+  // Empty state
+  emptyState: {
+    paddingTop: 60,
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 20,
+  },
+  emptyTitle: {
+    fontFamily: 'DMSans_600SemiBold',
+    fontSize: 18,
+    color: SarajevoColors.textPrimary,
+  },
+  emptySubtitle: {
+    fontFamily: 'DMSans_400Regular',
+    fontSize: 14,
+    color: SarajevoColors.textSecondary,
+  },
+
+  // FAB
+  fab: {
+    position: 'absolute',
+    bottom: 32,
+    right: 24,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: SarajevoColors.ctaBackground,
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 4,
+  },
 });
