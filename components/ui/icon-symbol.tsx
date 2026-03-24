@@ -33,6 +33,9 @@ const MAPPING = {
   'clock': 'schedule',
   'mappin': 'place',
   'link': 'link',
+  'chevron.left': 'chevron-left',
+  'ellipsis': 'more-horiz',
+  'calendar': 'event',
 } as IconMapping;
 
 /**

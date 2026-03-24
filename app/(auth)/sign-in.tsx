@@ -13,6 +13,7 @@ import { ThemedView } from '@/components/themed-view';
 import { ThemedText } from '@/components/themed-text';
 import { useAuth } from '@/hooks/use-auth';
 import { SarajevoColors } from '@/constants/theme';
+import { haptics } from '@/hooks/use-haptics';
 
 export default function SignIn() {
   const { sendOtp, verifyOtp } = useAuth();
@@ -153,7 +154,7 @@ export default function SignIn() {
               <ThemedView style={styles.actions}>
                 <TouchableOpacity
                   style={[styles.ctaButton, loading && { opacity: 0.7 }]}
-                  onPress={handleSendOtp}
+                  onPress={() => { haptics.medium(); handleSendOtp(); }}
                   disabled={loading}
                 >
                   <ThemedText style={styles.ctaText}>
@@ -204,7 +205,7 @@ export default function SignIn() {
               <ThemedView style={styles.actions}>
                 <TouchableOpacity
                   style={[styles.ctaButton, loading && { opacity: 0.7 }]}
-                  onPress={() => handleVerifyOtp()}
+                  onPress={() => { haptics.medium(); handleVerifyOtp(); }}
                   disabled={loading}
                 >
                   <ThemedText style={styles.ctaText}>
